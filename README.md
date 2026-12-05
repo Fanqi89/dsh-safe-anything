@@ -199,10 +199,10 @@ Where it is discoverable, and how each index finds it:
 
 | Index / marketplace | How plugins get in | Status |
 | --- | --- | --- |
-| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted as `[plugin-add] dsh-safe-anything` (review is manual) |
-| [dsh.so](https://www.dsh.so/) | GitHub topic `dsh-plugin` / `dsh-pack` (automatic discovery), plus its submit page | topics set; automatic |
+| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted — [issue #1001](https://github.com/polang233/dsh-plugin-index/issues/1001) (manual review; the badge reads 未收录 until then) |
+| [dsh.so](https://www.dsh.so/) | GitHub topic `dsh-plugin` / `dsh-pack` (automatic discovery), plus its submit page | topics set; automatic crawl (its FAQ: add the topic and dsh.so discovers the repo) |
 | [dshmarketplace.dev](https://dshmarketplace.dev/) | GitHub topic `dsh-plugin` (mostly automatic) + manual submit form | topic set; automatic |
-| [dpharness.com](https://dpharness.com/) | crawls GitHub public repositories; `unverified` until it runs an install check | public repo; badge starts at `unverified` |
+| [dpharness.com](https://dpharness.com/) | crawls GitHub public repositories; `unverified` until it runs an install check | submitted through its submit API and accepted (`user-submission-pending-review`, hidden until reviewed); public repo, badge starts at `unverified` |
 
 `node tests/marketplace.mjs` validates this contract locally (manifest fields, icon, license,
 README install section) and, with network access, the public GitHub topics/description/license;
@@ -220,7 +220,8 @@ an index would skip.
   and license (network).
 - **Install transports**: both are exercised against the published tag — `dsh plugin add
   github:Fanqi89/dsh-safe-anything#v0.1.2` in a clean profile, and installing the extracted folder
-  from the GitHub ZIP archive (`dsh-safe-anything-0.1.2.zip`, no `.git`, no build step).
+  from the GitHub ZIP archive (`dsh-safe-anything-0.1.2.zip`, no `.git`, no build step) via
+  `tests/install-transports.ps1`.
 - `node tests/install-e2e.mjs`: real download of `safe-anything-v1.2.1-x86_64-pc-windows-msvc.zip`
   (SHA256 `1c3b70f17e58f3a0…` matching the release `SHA256SUMS`), unpack, `--version` probe = 1.2.1.
 - `node tests/mcp-e2e.mjs <DSH_HOME>`: the exact inline launcher from `cordis.patch.yml` →
@@ -250,8 +251,10 @@ an index would skip.
 ```bash
 node tests/run.mjs
 node tests/client-registration.mjs
+node tests/marketplace.mjs            # network: public repo topics/description + release
 node tests/install-e2e.mjs            # needs GitHub access
 node tests/mcp-e2e.mjs <DSH_HOME>     # after install-e2e
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/install-transports.ps1 -Tag v0.1.2
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/probe-load.ps1   # isolated DSH profile
 ```
 
