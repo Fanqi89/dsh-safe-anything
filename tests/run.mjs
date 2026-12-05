@@ -158,9 +158,9 @@ test('ui prefs default, round-trip and validation', () => {
 
 // --- mirrors ---------------------------------------------------------------------------------
 test('GitHub URLs go through mirrors when no proxy is configured', () => {
-  const previous = process.env.HTTPS_PROXY
-  delete process.env.HTTPS_PROXY
-  delete process.env.https_proxy
+  const names = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]))
+  for (const name of names) delete process.env[name]
   try {
     const candidates = urlCandidates('https://github.com/a/b/releases/download/v1/x.zip', ['https://gh-proxy.com/'])
     assert.equal(candidates[0], 'https://gh-proxy.com/https://github.com/a/b/releases/download/v1/x.zip')
@@ -170,8 +170,10 @@ test('GitHub URLs go through mirrors when no proxy is configured', () => {
     const proxied = urlCandidates('https://api.github.com/repos/a/b', ['https://gh-proxy.com/'])
     assert.equal(proxied[0], 'https://api.github.com/repos/a/b')
   } finally {
-    if (previous === undefined) delete process.env.HTTPS_PROXY
-    else process.env.HTTPS_PROXY = previous
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name]
+      else process.env[name] = previous[name]
+    }
   }
 })
 
