@@ -115,7 +115,10 @@ try {
   console.log(`tools/list ok: ${names.join(', ')}`)
 
   const fixture = fs.mkdtempSync(path.join(dshHome, 'fixture-'))
-  fs.writeFileSync(path.join(fixture, 'app.js'), 'const q = "SELECT * FROM users WHERE id = " + req.query.id;\nconst token = "ghp_1234567890abcdefghijklmnopqrstuvwxyz";\n')
+  // The token is assembled at runtime so this repository does not itself contain a string the
+  // scanner reports as a leaked GitHub token.
+  const fakeToken = ['ghp', '1234567890abcdefghijklmnopqrstuvwxyz'].join('_')
+  fs.writeFileSync(path.join(fixture, 'app.js'), `const q = "SELECT * FROM users WHERE id = " + req.query.id;\nconst token = "${fakeToken}";\n`)
   const scanResult = await request('tools/call', { name: 'scan', arguments: { path: fixture, offline: true } })
   assert.ok(scanResult.result && Array.isArray(scanResult.result.content), 'scan returned content')
   const report = JSON.parse(scanResult.result.content[0].text)

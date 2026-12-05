@@ -4,6 +4,16 @@ All notable changes to this plugin. Releases are published from this file: `scri
 takes the `## [v<version>]` section as the GitHub release body, so write every entry in user-facing
 terms.
 
+## [v0.1.1] - 2026-12-05
+
+Patch release after v0.1.0.
+
+### Fixed
+
+- `tests/mcp-e2e.mjs` no longer embeds a literal fake GitHub token. The fixture token is assembled at
+  runtime, so scanning this repository with the plugin itself reports **no findings** (the end-to-end
+  test still proves `secret.github-token` is detected in the generated fixture).
+
 ## [v0.1.0] - 2026-12-05
 
 First public release: safe-anything inside DeepSeek Harness.

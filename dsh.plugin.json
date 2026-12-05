@@ -1,6 +1,6 @@
 {
   "id": "dsh-safe-anything",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "safe-anything for DeepSeek Harness: scan code, secrets, mobile/cloud config, dependencies and AI agent setups through mcp__safe-anything__* tools, with a status panel, a verified installer, tool on/off switches and a Chinese/English interface.",
   "engines": {
     "dsh": ">=0.2.1-rc.2"
