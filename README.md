@@ -218,10 +218,10 @@ an index would skip.
   register, with the module id equal to the package name.
 - `node tests/marketplace.mjs`: manifest/metadata contract plus the public GitHub topics, description
   and license (network).
-- **Install transports**: both are exercised against the published tag — `dsh plugin add
-  github:Fanqi89/dsh-safe-anything#v0.1.2` in a clean profile, and installing the extracted folder
-  from the GitHub ZIP archive (`dsh-safe-anything-0.1.2.zip`, no `.git`, no build step) via
-  `tests/install-transports.ps1`.
+- **Install transports**: both the published tag and the `main` branch are exercised — `dsh plugin
+  add github:Fanqi89/dsh-safe-anything[#v0.1.2]` and installing the extracted folder from the
+  GitHub ZIP archive (`dsh-safe-anything-0.1.2.zip` / `dsh-safe-anything-main.zip`, no `.git`, no
+  build step) via `tests/install-transports.ps1`; both end at version 0.1.2 with no `node_modules`.
 - `node tests/install-e2e.mjs`: real download of `safe-anything-v1.2.1-x86_64-pc-windows-msvc.zip`
   (SHA256 `1c3b70f17e58f3a0…` matching the release `SHA256SUMS`), unpack, `--version` probe = 1.2.1.
 - `node tests/mcp-e2e.mjs <DSH_HOME>`: the exact inline launcher from `cordis.patch.yml` →
