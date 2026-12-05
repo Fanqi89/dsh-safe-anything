@@ -17,6 +17,7 @@ node tests/run.mjs
 node tests/client-registration.mjs
 node tests/install-e2e.mjs            # GitHub access; installs the pinned scanner into a temp home
 node tests/mcp-e2e.mjs <that DSH_HOME>
+node tests/marketplace.mjs            # after the release exists: topics/description/release checks
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/probe-load.ps1   # isolated DSH profile
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\release.ps1 -CheckOnly
 ```

@@ -1,3 +1,14 @@
+<p align="center">
+  <img src="./icon.svg" width="96" height="96" alt="dsh-safe-anything icon">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Fanqi89/dsh-safe-anything/releases"><img alt="release" src="https://img.shields.io/github/v/release/Fanqi89/dsh-safe-anything?color=2F7FF0"></a>
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-555.svg">
+  <img alt="DSH" src="https://img.shields.io/badge/dsh-%3E%3D0.2.1--rc.2-2F7FF0.svg">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-555.svg">
+</p>
+
 # dsh-safe-anything
 
 **safe-anything for DeepSeek Harness** — scan a codebase for security problems from the chat:
@@ -37,20 +48,57 @@ The version this release is built and verified against: **1.2.1** (`package.json
 
 ## Install
 
-From the DeepSeek Harness machine:
+Three ways, all run on the DeepSeek Harness machine. **No build step, no `npm install`, no bundled
+binaries** — the package is plain ESM JavaScript, and the scanner itself is downloaded (SHA256
+verified) on first run. Pick whichever transport you already use.
+
+### Method A — GitHub URL (recommended)
 
 ```bash
 dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything
+# pin a version instead of tracking main:
+dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything#v0.1.2
 ```
 
-Then restart the Harness. The panel appears in the sidebar rail; the Settings section is
-**Settings → safe-anything**; the composer chip appears in the input row.
+### Method B — download the ZIP and install from the extracted folder
 
-Pinned version:
+Use this when the machine has no git, or when GitHub is only reachable through a browser/download
+mirror.
+
+1. Download the archive from
+   [Releases](https://github.com/Fanqi89/dsh-safe-anything/releases) (Assets → Source code zip) or
+   from **Code → Download ZIP** on the repository page. The tag archive for `v0.1.2` is
+   `dsh-safe-anything-0.1.2.zip`.
+2. Extract it. You get a folder such as `dsh-safe-anything-0.1.2` (or `dsh-safe-anything-main`)
+   containing `package.json`, `cordis.patch.yml`, `host/`, `client.js`, `scripts/`, `icon.svg`.
+3. Install that extracted folder by its absolute path:
+
+```powershell
+dsh plugin --profile desktop add "C:\Users\<you>\Downloads\dsh-safe-anything-0.1.2"
+# equivalent explicit-link form:
+# dsh plugin --profile desktop add "link:C:/Users/<you>/Downloads/dsh-safe-anything-0.1.2"
+```
+
+The folder only needs the files from the archive — no `.git`, no `node_modules`, no build output.
+The `safe_install` tool or the panel's **Install** button downloads the scanner later.
+
+**中文**：没有 git 也能装。到 Releases 或仓库页 **Code → Download ZIP** 下载压缩包，解压出
+`dsh-safe-anything-0.1.2` 这类文件夹，然后 `dsh plugin --profile desktop add "解压后的绝对路径"`
+（或 `link:` 形式）。不需要构建、不需要 `npm install`；扫描器稍后在面板/`safe_install` 里下载。
+
+### Method C — clone the repository
 
 ```bash
-dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything#v0.1.0
+git clone https://github.com/Fanqi89/dsh-safe-anything.git
+dsh plugin --profile desktop add "C:\path\to\dsh-safe-anything"
 ```
+
+### After any method
+
+Restart the Harness once. The panel appears in the sidebar rail, the Settings section is
+**Settings → safe-anything**, and the composer chip appears in the input row. Host tools and the MCP
+row activate immediately (no restart needed for them); the panel's client half is collected at
+startup, which is why the single restart is required.
 
 ### First run
 
@@ -128,12 +176,51 @@ Environment: `DSH_SAFE_ROOT`, `DSH_SAFE_BINARY`, `DSH_SAFE_PROXY`, `DSH_SAFE_HTT
 - Tool switches are preferences, not a security boundary: whoever can use the Harness tools can
   turn them back on.
 
+## Marketplace & discovery
+
+The repository is laid out so community plugin indexes and crawlers can read it without a manual
+manifest: everything they look for is public and versioned.
+
+- **`package.json`**: `name` `dsh-safe-anything`, semantic `version`, English description,
+  `author: Fanqi89`, MIT `license`, `icon: ./icon.svg`, `repository` / `homepage` / `bugs`,
+  `engines.dsh`, `dsh.bundle.patch`, `dsh.client`, and the keywords `dsh`, `dsh-plugin`,
+  `deepseek-harness`, `safe-anything`, `security`, `sast`, `secrets`, `mcp`.
+- **`dsh.plugin.json`**: `id` equal to the package name, the same `version` / `engines.dsh`, and
+  `contributes.tools` + `contributes.mcp` (`safe-anything`).
+- **Repository topics**: `dsh-plugin`, `dsh-pack`, `deepseek-harness`, `dsh`, `mcp`, `security`,
+  `sast`, `secrets`, `safe-anything`, `vulnerability-scanner`, `security-scanner`, `ai-agents`.
+- **Files the scanners read**: `icon.svg` (license-clean, far below the 256 KiB display limit),
+  `LICENSE` (MIT), `README.md` (this file), `CHANGELOG.md`, `NOTICE.md` (upstream attribution), and
+  `cordis.patch.yml` with its two rows.
+- **No build artifacts required**: a fresh clone or an extracted ZIP archive is directly
+  installable (`package.json` has no build script and no runtime `dependencies`).
+
+Where it is discoverable, and how each index finds it:
+
+| Index / marketplace | How plugins get in | Status |
+| --- | --- | --- |
+| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted as `[plugin-add] dsh-safe-anything` (review is manual) |
+| [dsh.so](https://www.dsh.so/) | GitHub topic `dsh-plugin` / `dsh-pack` (automatic discovery), plus its submit page | topics set; automatic |
+| [dshmarketplace.dev](https://dshmarketplace.dev/) | GitHub topic `dsh-plugin` (mostly automatic) + manual submit form | topic set; automatic |
+| [dpharness.com](https://dpharness.com/) | crawls GitHub public repositories; `unverified` until it runs an install check | public repo; badge starts at `unverified` |
+
+`node tests/marketplace.mjs` validates this contract locally (manifest fields, icon, license,
+README install section) and, with network access, the public GitHub topics/description/license;
+`node tests/run.mjs` includes the same local checks so the release script cannot ship a package that
+an index would skip.
+
 ## Verified in this release
 
-- `node tests/run.mjs`: **18/18** (versions, release asset naming, settings precedence, `ui.json`
-  round-trip, mirror ordering, SHA256, Host/Origin/Bearer fence, token route).
+- `node tests/run.mjs`: **19/19** (versions, release asset naming, settings precedence, `ui.json`
+  round-trip, mirror ordering, SHA256, Host/Origin/Bearer fence, token route, marketplace metadata
+  contract).
 - `node tests/client-registration.mjs`: sidebar entry, page, Settings section and composer chip all
   register, with the module id equal to the package name.
+- `node tests/marketplace.mjs`: manifest/metadata contract plus the public GitHub topics, description
+  and license (network).
+- **Install transports**: both are exercised against the published tag — `dsh plugin add
+  github:Fanqi89/dsh-safe-anything#v0.1.2` in a clean profile, and installing the extracted folder
+  from the GitHub ZIP archive (`dsh-safe-anything-0.1.2.zip`, no `.git`, no build step).
 - `node tests/install-e2e.mjs`: real download of `safe-anything-v1.2.1-x86_64-pc-windows-msvc.zip`
   (SHA256 `1c3b70f17e58f3a0…` matching the release `SHA256SUMS`), unpack, `--version` probe = 1.2.1.
 - `node tests/mcp-e2e.mjs <DSH_HOME>`: the exact inline launcher from `cordis.patch.yml` →
@@ -142,11 +229,16 @@ Environment: `DSH_SAFE_ROOT`, `DSH_SAFE_BINARY`, `DSH_SAFE_PROXY`, `DSH_SAFE_HTT
   `secret.github-token`) → `list_rules`; launcher log shows the child scanner pid.
 - Isolated DSH profile: both rows activate with no warnings; the MCP row starts the scanner child;
   all five management routes answer `401` for loopback and `403` for a forged Host.
+- The repository self-scans clean with its own plugin (26 files, 0 findings): the test fixture builds
+  its fake token at runtime.
 
 ## Limits
 
 - Windows x64 is the verified platform in this release; macOS/Linux assets follow the official
   release naming but were not exercised here.
+- The package is published on GitHub only (no npm release). `dshopen.org` accepts a pinned Git
+  commit in that case; `dsh plugin add github:…` and the ZIP folder install are the two supported
+  transports.
 - The panel needs a Harness restart after install/update (client modules are collected at startup).
 - The scanner's findings come from its own rules: a clean scan means none of those problems were
   found, not that the code is safe. Upstream reports ~2–4 false positives on its own benchmark of

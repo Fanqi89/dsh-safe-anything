@@ -263,6 +263,49 @@ test('route auth marks browser requests required and CLI requests anonymous', ()
   assert.equal(safeRouteAuth({ headers: { origin: 'http://127.0.0.1:51404' } }), 'required')
 })
 
+// --- marketplace metadata contract -----------------------------------------------------------
+// Community indexes (dshopen.org, dsh.so, dshmarketplace.dev, dpharness.com) read these fields; a
+// missing one is why a plugin silently never gets listed. Keep this test strict.
+test('marketplace metadata contract', () => {
+  const read = (name) => fs.readFileSync(path.join(root, name), 'utf8')
+  const pkg = JSON.parse(read('package.json'))
+  const meta = JSON.parse(read('dsh.plugin.json'))
+  assert.equal(pkg.name, 'dsh-safe-anything')
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/)
+  assert.equal(pkg.author, 'Fanqi89')
+  assert.equal(pkg.license, 'MIT')
+  assert.ok(typeof pkg.description === 'string' && pkg.description.length > 80, 'description is present')
+  assert.ok(pkg.icon && fs.existsSync(path.join(root, pkg.icon)), 'icon file exists')
+  assert.ok(fs.statSync(path.join(root, pkg.icon)).size < 262144, 'icon is under the 256 KiB limit')
+  assert.match(pkg.repository.url, /github\.com\/Fanqi89\/dsh-safe-anything/)
+  assert.match(pkg.homepage, /dsh-safe-anything/)
+  assert.match(pkg.bugs.url, /issues/)
+  for (const keyword of ['dsh', 'dsh-plugin', 'deepseek-harness', 'safe-anything', 'security', 'sast', 'mcp']) {
+    assert.ok(pkg.keywords.includes(keyword), `keyword ${keyword} is present`)
+  }
+  assert.ok(pkg.engines && pkg.engines.dsh, 'engines.dsh is declared')
+  assert.ok(pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch, 'dsh.bundle.patch is declared')
+  assert.ok(fs.existsSync(path.join(root, pkg.dsh.bundle.patch)), 'the patch file exists')
+  assert.equal(pkg.dsh.client.platform, 'web')
+  assert.ok(Array.isArray(pkg.dsh.client.inject) && pkg.dsh.client.inject.length >= 2)
+  assert.equal(meta.id, pkg.name)
+  assert.equal(meta.version, pkg.version)
+  assert.equal(meta.engines.dsh, pkg.engines.dsh)
+  assert.ok(meta.contributes.tools.includes('safe_status'))
+  assert.ok(meta.contributes.mcp.includes('safe-anything'))
+  assert.ok(fs.readFileSync(path.join(root, 'LICENSE'), 'utf8').startsWith('MIT License'))
+  const readme = read('README.md')
+  assert.ok(readme.startsWith('<p align="center">'), 'the README opens with the centered icon block')
+  assert.ok(readme.includes('icon.svg'), 'the README renders the icon')
+  assert.ok(readme.includes('Download ZIP'), 'the README documents the ZIP install path')
+  assert.ok(readme.includes('dsh plugin --profile desktop add'), 'the README documents the CLI install')
+  assert.ok(readme.includes('github:Fanqi89/dsh-safe-anything'), 'the README documents the GitHub URL install')
+  assert.ok(readme.includes('Marketplace & discovery'), 'the README documents the marketplace contract')
+  for (const file of ['README.md', 'CHANGELOG.md', 'NOTICE.md', 'RELEASING.md', 'cordis.patch.yml', 'client.js', 'host/index.js', 'scripts/mcp-launcher.cjs']) {
+    assert.ok(fs.existsSync(path.join(root, file)), `${file} is shipped`)
+  }
+})
+
 await Promise.all(asyncChecks)
 console.log(`\n${passed} passed, ${failures.length} failed`)
 if (failures.length > 0) {

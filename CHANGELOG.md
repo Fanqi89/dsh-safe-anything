@@ -4,6 +4,29 @@ All notable changes to this plugin. Releases are published from this file: `scri
 takes the `## [v<version>]` section as the GitHub release body, so write every entry in user-facing
 terms.
 
+## [v0.1.2] - 2026-12-05
+
+Install-transport and plugin-marketplace release.
+
+### Added
+
+- The README now opens with the centered plugin icon and badges, and documents **three install
+  transports**: the GitHub URL (recommended), a **downloaded ZIP archive installed from its extracted
+  folder** (no git, no `npm install`, no build step), and a local clone — with 中文 notes for the ZIP
+  path.
+- `tests/marketplace.mjs`: checks the public metadata community indexes read (repository
+  visibility/description/license, discovery topics `dsh-plugin` / `dsh-pack`, newest release matching
+  the package version, and the dshopen.org badge state).
+- A marketplace-metadata test in `tests/run.mjs`: package fields (name/version/author/license/icon/
+  keywords/repository), `engines.dsh`, `dsh.bundle.patch`, `dsh.client`, `dsh.plugin.json` identity,
+  `icon.svg` size limit, MIT LICENSE, and the README icon + install + marketplaces sections.
+- A "Marketplace & discovery" README section listing each index (dshopen.org, dsh.so,
+  dshmarketplace.dev, dpharness.com) and how it finds the plugin.
+
+### Changed
+
+- Version bump; plugin behaviour and the management routes are unchanged.
+
 ## [v0.1.1] - 2026-12-05
 
 Patch release after v0.1.0.
