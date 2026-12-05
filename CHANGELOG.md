@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to this plugin. Releases are published from this file: `scripts/release.ps1`
+takes the `## [v<version>]` section as the GitHub release body, so write every entry in user-facing
+terms.
+
+## [v0.1.0] - 2026-12-05
+
+First public release: safe-anything inside DeepSeek Harness.
+
+### Added
+
+- **MCP bridge**: the `safe-anything-mcp` row runs the official scanner (`safe-anything mcp`) through
+  a small supervisor (`scripts/mcp-launcher.cjs`), exposing `mcp__safe-anything__scan` and
+  `mcp__safe-anything__list_rules`. The supervisor resolves the binary from `config.json`,
+  `bin/<newest>/` and `PATH`, owns the child's lifetime, and restarts only the child when
+  `mcp.restart` changes, so upgrading the scanner needs no Harness restart.
+- **Host tools**: `safe_status` (install/tool report, optional upstream latest check),
+  `safe_install` (verified download/install), `safe_cli` (any scanner CLI flag, exit codes
+  preserved), `safe_tools` (read or switch the tool groups live).
+- **Verified installer**: resolves the latest upstream release, downloads the platform asset,
+  verifies the release `SHA256SUMS` entry, unpacks it under
+  `<DSH_HOME>/plugins-data/dsh-safe-anything/bin/<version>/`, probes `--version`, and records
+  `config.json`. Versioned directories avoid the Windows "file in use" problem. GitHub mirrors are
+  tried when direct access fails; curl honors the system proxy.
+- **Panel**: sidebar page with scanner state, install/reinstall, latest upstream check, live tool
+  switches, usage card, plugin update card and Harness restart; one composer chip that toggles the
+  MCP tools; a Settings section with the same switches.
+- **中文 / English** switch on the panel and in the Settings section, remembered in `localStorage`
+  and in `<root>/ui.json`.
+- **Tool on/off**: the MCP tools switch through the Harness plugin manager live (tools appear and
+  disappear without a restart); the host tools unregister/re-register live and the choice is
+  persisted.
+- **Plugin self-update**: update check against `Fanqi89/dsh-safe-anything` GitHub releases,
+  one-click install through the plugin manager, and a one-click restart through a detached helper
+  (`scripts/restart-dsh.mjs`).
+- **Authenticated management routes** (`/dsh-safe-anything/api/*`): loopback Host fence,
+  same-origin fence, DSH session admission (route auth on current DSH,
+  `connection.requestRejection()` on `<= 0.2.1-rc.5`), and a random per-process Bearer token.
+- **Tests**: `tests/run.mjs` (18 checks), `tests/client-registration.mjs`,
+  `tests/install-e2e.mjs` (real download + SHA256), `tests/mcp-e2e.mjs` (exact patch launcher +
+  MCP handshake + real scan), `tests/probe-load.ps1` (isolated DSH profile).
+
+### Verified
+
+- Windows x64: safe-anything **1.2.1** installed from the official release with a matching SHA256
+  (`1c3b70f17e58f3a0…`), MCP tools answer `initialize`/`tools/list`/`tools/call scan`, and an
+  isolated DSH profile activates both rows with no warnings (routes `401` loopback / `403` forged
+  Host).
+- `engines.dsh` is `>=0.2.1-rc.2`, matching the rest of the Fanqi89 plugin set.
+
+### Known limits
+
+- macOS and Linux installs follow the official release asset names but were not exercised in this
+  release; Windows x64 is the verified platform.
+- The panel appears after a Harness restart (client modules are collected at startup).
+- A custom `root` also needs `DSH_SAFE_ROOT` exported, because the Harness strips `DSH_*` variables
+  from MCP child environments.

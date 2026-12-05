@@ -1,0 +1,79 @@
+{
+  "name": "dsh-safe-anything",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "safe-anything for DeepSeek Harness: bridges the local safe-anything security scanner into DSH as mcp__safe-anything__* tools (scan a folder for code vulnerabilities, leaked secrets, risky mobile/cloud config, vulnerable dependencies and unsafe AI agent setups), with a status panel, verified one-click install, tool on/off switches, a Chinese/English panel and plugin self-update.",
+  "license": "MIT",
+  "author": "Fanqi89",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fanqi89/dsh-safe-anything.git"
+  },
+  "homepage": "https://github.com/Fanqi89/dsh-safe-anything#readme",
+  "bugs": {
+    "url": "https://github.com/Fanqi89/dsh-safe-anything/issues"
+  },
+  "icon": "./icon.svg",
+  "engines": {
+    "dsh": ">=0.2.1-rc.2"
+  },
+  "safeVersion": "1.2.1",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "safe-anything",
+    "security",
+    "sast",
+    "secrets",
+    "mcp"
+  ],
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host/index.js",
+    "host/config.mjs",
+    "host/http-auth.mjs",
+    "host/install.mjs",
+    "host/update.mjs",
+    "host/ui-prefs.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "scripts/mcp-launcher.cjs",
+    "scripts/restart-dsh.mjs",
+    "scripts/release.ps1",
+    "scripts/make-release-json.mjs",
+    "icon.svg",
+    "README.md",
+    "RELEASING.md",
+    "CHANGELOG.md",
+    "NOTICE.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-mcp-client": ">=0.2.0-rc.2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-mcp-client": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}

@@ -1,0 +1,67 @@
+# dsh-safe-anything — safe-anything (github.com/erkamyaman/safe-anything) for DeepSeek Harness.
+#
+# Two rows:
+#   1. safe-anything-host — this package's Host half: the safe_status / safe_install / safe_cli /
+#      safe_tools tools, the /dsh-safe-anything/api/* management routes, and the Web panel
+#      (sidebar icon + page + Settings section + one composer chip).
+#   2. safe-anything-mcp  — the shipped @deepseek-ai/dsh-mcp-client, launched on the local
+#      safe-anything binary in MCP mode, so its tools register as
+#      mcp__safe-anything__scan and mcp__safe-anything__list_rules.
+#
+# Why a launcher instead of pointing the row straight at the binary: the binary is installed by
+# the Host half into <DSH_HOME>/plugins-data/dsh-safe-anything/bin/<version>/, so its path is not
+# known when this patch is composed. The inline script below waits (up to ~10 s) for the Host half
+# to write <root>/mcp-launcher.cjs, then hands over. mcp-launcher.cjs resolves the binary from
+# <root>/config.json, <root>/bin/<newest>/ and PATH, owns the child's lifetime (signals, exit code)
+# and restarts the child when <root>/mcp.restart changes — so a binary install/upgrade moves the
+# MCP tools onto the new binary without restarting the Harness.
+#
+# Cross-platform runtime: `command` is the DSH desktop executable itself with
+# ELECTRON_RUN_AS_NODE=1, so the launcher runs on the exact Node build DSH ships. A Finder-launched
+# macOS app usually has no user `node` on PATH, and the desktop Host's process.execPath is the
+# Electron binary — without ELECTRON_RUN_AS_NODE this would boot a second Electron UI instead of
+# running the script. If a build disables the RunAsNode fuse, set `command: node` in a profile
+# patch for this row and make sure node is on PATH.
+#
+# Knobs on the host row:
+#   - binaryPath: run a specific safe-anything executable instead of the managed install.
+#   - root: override the plugin data directory (default <DSH_HOME>/plugins-data/dsh-safe-anything).
+#   - proxy: proxy URL used by the installer and the update check (curl also honors HTTPS_PROXY).
+#   - downloadMirrors: GitHub mirrors tried by the installer (default gh-proxy.com, gh-proxy.org).
+#   - allowNonLoopback + trustedHosts: widen the management-route Host/Origin fence only when the
+#     Web UI is deliberately served beyond loopback.
+# Tool switches live in <root>/ui.json and are served to the panel; they are changed from the panel,
+# the Settings section or the safe_tools tool — not from this patch.
+- insert:
+    - id: safe-anything-host
+      name: dsh-safe-anything
+      config:
+        # binaryPath: 'C:\tools\safe-anything.exe'
+        # root: 'D:\dsh-safe-anything'
+        # proxy: 'http://127.0.0.1:26561'
+        # downloadMirrors: ['https://gh-proxy.com/', 'https://gh-proxy.org/']
+        # allowNonLoopback: false
+        # trustedHosts: ['myhost:51404']
+    - id: safe-anything-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: safe-anything
+        transport: stdio
+        command: !!js process.execPath
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+          # The Harness strips DSH_* variables from MCP child environments, so resolve the plugin
+          # data root here (at composition time, in the Host process) and hand it over explicitly.
+          # A custom `root:` on the host row must therefore also be exported as DSH_SAFE_ROOT.
+          DSH_SAFE_ROOT: !!js (process.env.DSH_SAFE_ROOT || ((process.env.DSH_HOME || ((process.env.USERPROFILE || process.env.HOME || '') + '/.dsh')) + '/plugins-data/dsh-safe-anything'))
+        args:
+          - '-e'
+          - >-
+            const fs=require('node:fs'),os=require('node:os'),path=require('node:path');const exe=process.platform==='win32'?'safe-anything.exe':'safe-anything';const home=process.env.USERPROFILE||process.env.HOME||os.homedir();const roots=[];if(process.env.DSH_SAFE_ROOT)roots.push(process.env.DSH_SAFE_ROOT);if(process.env.DSH_HOME)roots.push(path.join(process.env.DSH_HOME,'plugins-data','dsh-safe-anything'));roots.push(path.join(home,'.dsh','plugins-data','dsh-safe-anything'));try{for(const e of fs.readdirSync(home,{withFileTypes:true})){if(e.isDirectory()&&e.name.startsWith('.dsh'))roots.push(path.join(home,e.name,'plugins-data','dsh-safe-anything'))}}catch{}const root=roots.find(r=>{try{return fs.statSync(path.join(r,'mcp-launcher.cjs')).isFile()}catch{return false}});if(!root){console.error('[dsh-safe-anything] mcp-launcher.cjs not found under '+roots.join(', ')+'; the Host half writes it on first load, then reload this row or the plugin.');process.exit(2)}require(path.join(root,'mcp-launcher.cjs')).start({root});
+        toolCallTimeoutMs: 600000
+        failOnStartupError: false
+        reconnect:
+          enabled: true
+          initialDelayMs: 500
+          maxDelayMs: 15000
+          maxAttempts: 20

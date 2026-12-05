@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+// dsh-safe-anything — unit tests for the Host half (no Harness required).
+//
+//   node tests/run.mjs
+//
+// Covers: version comparison and release asset naming, settings precedence, <root>/ui.json
+// round-trips, GitHub mirror candidate ordering, SHA256 file hashing, and the management-route auth
+// fence (Host/Origin/Bearer + token route).
+
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const load = (relative) => import(pathToFileURL(path.join(root, relative)).href)
+const { compareVersions, releaseAsset, normalizeRowConfig, resolveSettings, rootDir, dshHome, pinnedSafeVersion, BINARY_NAME } = await load('host/config.mjs')
+const { readUi, updateUi, UI_DEFAULTS } = await load('host/ui-prefs.mjs')
+const { urlCandidates, sha256File } = await load('host/install.mjs')
+const { hostAllowed, originAllowed, bearerOf, guarded, tokenRouteHandler, sendJson, TOKEN_ROUTE_AUTH, safeRouteAuth } = await load('host/http-auth.mjs')
+
+let passed = 0
+const failures = []
+const asyncChecks = []
+function test(name, fn) {
+  try {
+    fn()
+    passed += 1
+    console.log(`ok ${name}`)
+  } catch (error) {
+    failures.push({ name, error })
+    console.log(`FAIL ${name}: ${String((error && error.message) || error)}`)
+  }
+}
+function testAsync(name, fn) {
+  asyncChecks.push((async () => {
+    try {
+      await fn()
+      passed += 1
+      console.log(`ok ${name}`)
+    } catch (error) {
+      failures.push({ name, error })
+      console.log(`FAIL ${name}: ${String((error && error.message) || error)}`)
+    }
+  })())
+}
+
+// --- versions --------------------------------------------------------------------------------
+test('compareVersions orders normal releases', () => {
+  assert.equal(compareVersions('1.2.1', '1.2.0'), 1)
+  assert.equal(compareVersions('1.2.0', '1.2.1'), -1)
+  assert.equal(compareVersions('1.2.1', '1.2.1'), 0)
+  assert.equal(compareVersions('0.1.0', '0.10.0'), -1)
+  assert.equal(compareVersions('1.0.0', '1.0.0-rc.1'), 1)
+  assert.equal(compareVersions('1.0.0-rc.1', '1.0.0-rc.2'), -1)
+})
+
+test('releaseAsset picks the official Windows asset', () => {
+  const asset = releaseAsset('1.2.1')
+  assert.equal(asset.tag, 'v1.2.1')
+  assert.match(asset.name, /^safe-anything-v1\.2\.1-/)
+  assert.match(asset.name, /\.(zip|tar\.gz)$/)
+  assert.match(asset.url, /github\.com\/erkamyaman\/safe-anything\/releases\/download\/v1\.2\.1\//)
+  assert.match(asset.sumsUrl, /SHA256SUMS$/)
+  if (process.platform === 'win32') assert.equal(asset.name, 'safe-anything-v1.2.1-x86_64-pc-windows-msvc.zip')
+  assert.equal(asset.kind, process.platform === 'win32' ? 'zip' : 'tar.gz')
+})
+
+test('pinned version comes from package.json', () => {
+  const meta = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.equal(pinnedSafeVersion(), meta.safeVersion)
+})
+
+// --- settings --------------------------------------------------------------------------------
+test('normalizeRowConfig accepts null and rejects junk', () => {
+  const empty = normalizeRowConfig(null)
+  assert.equal(empty.binaryPath, undefined)
+  assert.deepEqual(empty.trustedHosts, [])
+  assert.equal(empty.allowNonLoopback, false)
+  const given = normalizeRowConfig({ binaryPath: '  C:\\tools\\safe.exe ', allowNonLoopback: true, trustedHosts: ['myhost:51404', 42], downloadMirrors: [' https://gh-proxy.com/ ', null] })
+  assert.equal(given.allowNonLoopback, true)
+  assert.deepEqual(given.trustedHosts, ['myhost:51404'])
+  assert.deepEqual(given.downloadMirrors, ['https://gh-proxy.com/'])
+  assert.ok(path.isAbsolute(given.binaryPath))
+})
+
+test('resolveSettings precedence: env > config.json > row', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-sa-settings-'))
+  const previousEnv = process.env.DSH_SAFE_ROOT
+  try {
+    process.env.DSH_SAFE_ROOT = temp
+    fs.writeFileSync(path.join(temp, 'config.json'), JSON.stringify({ binaryPath: path.join(temp, 'from-config.exe'), proxy: 'http://config-proxy' }))
+    const settings = resolveSettings({ binaryPath: path.join(temp, 'from-row.exe'), proxy: 'http://row-proxy' })
+    assert.equal(settings.root, temp)
+    assert.equal(settings.binaryPath, path.join(temp, 'from-config.exe'))
+    assert.equal(settings.proxy, 'http://config-proxy')
+    process.env.DSH_SAFE_BINARY = path.join(temp, 'from-env.exe')
+    process.env.DSH_SAFE_PROXY = 'http://env-proxy'
+    const overridden = resolveSettings({})
+    assert.equal(overridden.binaryPath, path.join(temp, 'from-env.exe'))
+    assert.equal(overridden.proxy, 'http://env-proxy')
+  } finally {
+    delete process.env.DSH_SAFE_BINARY
+    delete process.env.DSH_SAFE_PROXY
+    if (previousEnv === undefined) delete process.env.DSH_SAFE_ROOT
+    else process.env.DSH_SAFE_ROOT = previousEnv
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('rootDir and dshHome honor DSH_HOME / DSH_SAFE_ROOT', () => {
+  const previousHome = process.env.DSH_HOME
+  const previousRoot = process.env.DSH_SAFE_ROOT
+  try {
+    delete process.env.DSH_SAFE_ROOT
+    process.env.DSH_HOME = path.join(os.tmpdir(), 'fake-dsh-home')
+    assert.equal(dshHome(), path.join(os.tmpdir(), 'fake-dsh-home'))
+    assert.equal(rootDir({}), path.join(os.tmpdir(), 'fake-dsh-home', 'plugins-data', 'dsh-safe-anything'))
+    process.env.DSH_SAFE_ROOT = path.join(os.tmpdir(), 'fake-safe-root')
+    assert.equal(rootDir({}), path.join(os.tmpdir(), 'fake-safe-root'))
+  } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    if (previousRoot === undefined) delete process.env.DSH_SAFE_ROOT
+    else process.env.DSH_SAFE_ROOT = previousRoot
+  }
+})
+
+test('binary name follows the platform', () => {
+  assert.equal(BINARY_NAME, process.platform === 'win32' ? 'safe-anything.exe' : 'safe-anything')
+})
+
+// --- ui prefs --------------------------------------------------------------------------------
+test('ui prefs default, round-trip and validation', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-sa-ui-'))
+  try {
+    assert.deepEqual(readUi(temp), UI_DEFAULTS)
+    fs.writeFileSync(path.join(temp, 'ui.json'), '{ not json ')
+    assert.deepEqual(readUi(temp), UI_DEFAULTS)
+    const updated = updateUi(temp, { tools: { mcp: false }, lang: 'zh', composerChip: false })
+    assert.equal(updated.tools.mcp, false)
+    assert.equal(updated.tools.host, true)
+    assert.equal(updated.lang, 'zh')
+    assert.equal(updated.composerChip, false)
+    assert.deepEqual(readUi(temp), updated)
+    const merged = updateUi(temp, { tools: { host: false } })
+    assert.equal(merged.tools.mcp, false)
+    assert.equal(merged.tools.host, false)
+    assert.equal(merged.lang, 'zh')
+    const ignored = updateUi(temp, { lang: 'klingon', tools: { mcp: 'yes' } })
+    assert.equal(ignored.lang, 'zh')
+    assert.equal(ignored.tools.mcp, false)
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+// --- mirrors ---------------------------------------------------------------------------------
+test('GitHub URLs go through mirrors when no proxy is configured', () => {
+  const previous = process.env.HTTPS_PROXY
+  delete process.env.HTTPS_PROXY
+  delete process.env.https_proxy
+  try {
+    const candidates = urlCandidates('https://github.com/a/b/releases/download/v1/x.zip', ['https://gh-proxy.com/'])
+    assert.equal(candidates[0], 'https://gh-proxy.com/https://github.com/a/b/releases/download/v1/x.zip')
+    assert.equal(candidates[candidates.length - 1], 'https://github.com/a/b/releases/download/v1/x.zip')
+    assert.equal(urlCandidates('https://example.com/x', []).length, 1)
+    process.env.HTTPS_PROXY = 'http://127.0.0.1:1234'
+    const proxied = urlCandidates('https://api.github.com/repos/a/b', ['https://gh-proxy.com/'])
+    assert.equal(proxied[0], 'https://api.github.com/repos/a/b')
+  } finally {
+    if (previous === undefined) delete process.env.HTTPS_PROXY
+    else process.env.HTTPS_PROXY = previous
+  }
+})
+
+// --- hashing ---------------------------------------------------------------------------------
+test('sha256File matches the known digest', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-sa-sha-'))
+  try {
+    const file = path.join(temp, 'x.txt')
+    fs.writeFileSync(file, 'hello')
+    assert.equal(sha256File(file), '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824')
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+// --- auth fence ------------------------------------------------------------------------------
+function fakeRes() {
+  const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(text) { this.body = text } }
+  return res
+}
+function fakeReq(headers, method = 'GET') {
+  return { method, headers, url: '/' }
+}
+const auth = { token: 't'.repeat(40), allowNonLoopback: false, trustedHosts: [], connection: () => undefined }
+
+test('host fence accepts loopback and rejects rebinding', () => {
+  assert.equal(hostAllowed(fakeReq({ host: '127.0.0.1:51404' }), auth), true)
+  assert.equal(hostAllowed(fakeReq({ host: 'localhost:51404' }), auth), true)
+  assert.equal(hostAllowed(fakeReq({ host: 'evil.example:51404' }), auth), false)
+  assert.equal(hostAllowed(fakeReq({ host: '192.168.1.5:51404' }), auth), false)
+  const widened = { ...auth, allowNonLoopback: true, trustedHosts: ['192.168.1.5:51404'] }
+  assert.equal(hostAllowed(fakeReq({ host: '192.168.1.5:51404' }), widened), true)
+})
+
+test('origin fence rejects cross-site origins', () => {
+  assert.equal(originAllowed(fakeReq({ host: '127.0.0.1:51404', origin: 'http://127.0.0.1:51404' }), auth), true)
+  assert.equal(originAllowed(fakeReq({ host: '127.0.0.1:51404', origin: 'https://evil.example' }), auth), false)
+  assert.equal(originAllowed(fakeReq({ host: '127.0.0.1:51404', origin: 'http://127.0.0.1:9999' }), auth), false)
+})
+
+test('bearer parsing is strict', () => {
+  assert.equal(bearerOf(fakeReq({ authorization: `Bearer ${auth.token}` })), auth.token)
+  assert.equal(bearerOf(fakeReq({ authorization: `bearer ${auth.token}` })), auth.token)
+  assert.equal(bearerOf(fakeReq({ authorization: 'Basic abc' })), undefined)
+  assert.equal(bearerOf(fakeReq({})), undefined)
+})
+
+testAsync('guarded() answers 401 without a bearer token', async () => {
+  const handler = guarded(async (req, res) => { sendJson(res, 200, { ok: true }) }, auth)
+  const res = fakeRes()
+  await handler(fakeReq({ host: '127.0.0.1:51404' }), res)
+  assert.equal(res.statusCode, 401)
+  assert.match(res.body, /unauthorized/)
+})
+
+testAsync('guarded() answers 403 for a forged Host', async () => {
+  const handler = guarded(async (req, res) => { sendJson(res, 200, { ok: true }) }, auth)
+  const res = fakeRes()
+  await handler(fakeReq({ host: 'evil.example', authorization: `Bearer ${auth.token}` }), res)
+  assert.equal(res.statusCode, 403)
+})
+
+testAsync('guarded() admits a loopback bearer request', async () => {
+  const handler = guarded(async (req, res) => { sendJson(res, 200, { ok: true }) }, auth)
+  const res = fakeRes()
+  await handler(fakeReq({ host: '127.0.0.1:51404', authorization: `Bearer ${auth.token}` }), res)
+  assert.equal(res.statusCode, 200)
+  assert.match(res.body, /"ok":true/)
+})
+
+testAsync('token route needs no bearer but is GET-only', async () => {
+  const handler = tokenRouteHandler(auth)
+  const res = fakeRes()
+  await handler(fakeReq({ host: '127.0.0.1:51404' }), res)
+  assert.equal(res.statusCode, 200)
+  assert.match(res.body, new RegExp(auth.token))
+  const post = fakeRes()
+  await handler(fakeReq({ host: '127.0.0.1:51404' }, 'POST'), post)
+  assert.equal(post.statusCode, 405)
+  assert.equal(TOKEN_ROUTE_AUTH, 'required')
+})
+
+test('route auth marks browser requests required and CLI requests anonymous', () => {
+  assert.equal(safeRouteAuth({ headers: { 'sec-fetch-site': 'same-origin' } }), 'required')
+  assert.equal(safeRouteAuth({ headers: { 'sec-fetch-site': 'none' } }), 'anonymous')
+  assert.equal(safeRouteAuth({ headers: {} }), 'anonymous')
+  assert.equal(safeRouteAuth({ headers: { origin: 'http://127.0.0.1:51404' } }), 'required')
+})
+
+await Promise.all(asyncChecks)
+console.log(`\n${passed} passed, ${failures.length} failed`)
+if (failures.length > 0) {
+  for (const failure of failures) console.error(`\n${failure.name}\n${failure.error && failure.error.stack}`)
+  process.exit(1)
+}

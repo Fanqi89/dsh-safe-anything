@@ -1,0 +1,31 @@
+{
+  "id": "dsh-safe-anything",
+  "version": "0.1.0",
+  "description": "safe-anything for DeepSeek Harness: scan code, secrets, mobile/cloud config, dependencies and AI agent setups through mcp__safe-anything__* tools, with a status panel, a verified installer, tool on/off switches and a Chinese/English interface.",
+  "engines": {
+    "dsh": ">=0.2.1-rc.2"
+  },
+  "contributes": {
+    "tools": [
+      "safe_status",
+      "safe_install",
+      "safe_cli",
+      "safe_tools"
+    ],
+    "mcp": [
+      "safe-anything"
+    ],
+    "commands": [],
+    "skills": []
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "safe-anything",
+    "security",
+    "sast",
+    "secrets",
+    "mcp"
+  ]
+}
