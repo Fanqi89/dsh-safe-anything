@@ -4,6 +4,37 @@ All notable changes to this plugin. Releases are published from this file: `scri
 takes the `## [v<version>]` section as the GitHub release body, so write every entry in user-facing
 terms.
 
+## [v0.1.3] - 2026-12-08
+
+One-shot host approval for model-initiated installs (maintainer review request on the community
+index).
+
+### Security
+
+- `safe_install` is now gated by DSH's host approval seam (`ctx.approval.request`): the model can no
+  longer download and install a binary on its own. Each call asks the host user once with a reason
+  naming the release and target directory; only the `allowed-once` outcome proceeds. A missing
+  approval service, an agent-less call, a rejection, a cancellation, an aborted tool call, a
+  throwing answerer, or an unknown outcome all fail closed **before any network or filesystem
+  work**.
+- Every ask/outcome pair is appended to `<root>/consent.log` (JSONL, 0600) for audit.
+- The panel's **Install** button stays a direct user action and does not prompt; sessions with
+  approval prompts disabled (`never` policy) reject model-initiated installs by design and fall back
+  to the panel.
+- The status report exposes `approval: { available, mode: "one-shot", consentLog }`, and `safe_status`
+  renders the approval state.
+
+### Added
+
+- `host/approval.mjs` (approval request, outcomes, consent log) and `tests/approval.mjs` (**5/5**):
+  `allowed-once` is the only outcome that downloads; rejection/cancellation/missing-service/
+  agent-less/throwing/rogue outcomes all fail closed with zero install calls.
+- The unit suite gained the `safe_install` approval-gate test (**20/20**).
+
+### Changed
+
+- Version bump; no change to scanning, the MCP tools, or the panel UI.
+
 ## [v0.1.2] - 2026-12-05
 
 Install-transport and plugin-marketplace release.

@@ -45,6 +45,9 @@ The version this release is built and verified against: **1.2.1** (`package.json
 - Network access to GitHub for the first install of the scanner (mirrors are tried when direct
   access fails). Scanning itself is local; only the dependency check talks to OSV.dev, and
   `scan` with `offline: true` skips it.
+- **A model-initiated install needs an approval-capable session**: `safe_install` asks the host user
+  for a one-shot approval through the Harness approval seam and fails closed without one. The
+  panel's **Install** button is a direct user action and does not need an approval prompt.
 
 ## Install
 
@@ -57,7 +60,7 @@ verified) on first run. Pick whichever transport you already use.
 ```bash
 dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything
 # pin a version instead of tracking main:
-dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything#v0.1.2
+dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything#v0.1.3
 ```
 
 ### Method B — download the ZIP and install from the extracted folder
@@ -67,23 +70,24 @@ mirror.
 
 1. Download the archive from
    [Releases](https://github.com/Fanqi89/dsh-safe-anything/releases) (Assets → Source code zip) or
-   from **Code → Download ZIP** on the repository page. The tag archive for `v0.1.2` is
-   `dsh-safe-anything-0.1.2.zip`.
-2. Extract it. You get a folder such as `dsh-safe-anything-0.1.2` (or `dsh-safe-anything-main`)
+   from **Code → Download ZIP** on the repository page. The tag archive for `v0.1.3` is
+   `dsh-safe-anything-0.1.3.zip`.
+2. Extract it. You get a folder such as `dsh-safe-anything-0.1.3` (or `dsh-safe-anything-main`)
    containing `package.json`, `cordis.patch.yml`, `host/`, `client.js`, `scripts/`, `icon.svg`.
 3. Install that extracted folder by its absolute path:
 
 ```powershell
-dsh plugin --profile desktop add "C:\Users\<you>\Downloads\dsh-safe-anything-0.1.2"
+dsh plugin --profile desktop add "C:\Users\<you>\Downloads\dsh-safe-anything-0.1.3"
 # equivalent explicit-link form:
-# dsh plugin --profile desktop add "link:C:/Users/<you>/Downloads/dsh-safe-anything-0.1.2"
+# dsh plugin --profile desktop add "link:C:/Users/<you>/Downloads/dsh-safe-anything-0.1.3"
 ```
 
 The folder only needs the files from the archive — no `.git`, no `node_modules`, no build output.
-The `safe_install` tool or the panel's **Install** button downloads the scanner later.
+The panel's **Install** button, or the model-facing `safe_install` tool (which first asks the host
+user once), downloads the scanner later.
 
 **中文**：没有 git 也能装。到 Releases 或仓库页 **Code → Download ZIP** 下载压缩包，解压出
-`dsh-safe-anything-0.1.2` 这类文件夹，然后 `dsh plugin --profile desktop add "解压后的绝对路径"`
+`dsh-safe-anything-0.1.3` 这类文件夹，然后 `dsh plugin --profile desktop add "解压后的绝对路径"`
 （或 `link:` 形式）。不需要构建、不需要 `npm install`；扫描器稍后在面板/`safe_install` 里下载。
 
 ### Method C — clone the repository
@@ -102,12 +106,16 @@ startup, which is why the single restart is required.
 
 ### First run
 
-The panel opens with the scanner **not installed**. Click **Install** (or call the `safe_install`
-tool) — it resolves the latest upstream release, downloads the platform archive, verifies its
-SHA256 against the release `SHA256SUMS`, unpacks it under
-`<DSH_HOME>/plugins-data/dsh-safe-anything/bin/<version>/`, and probes `--version`. The MCP row
-restarts onto the new binary by itself (its launcher watches `<root>/mcp.restart`), so the
-`mcp__safe-anything__*` tools start working without a Harness restart.
+The panel opens with the scanner **not installed**. Click **Install** — it resolves the latest
+upstream release, downloads the platform archive, verifies its SHA256 against the release
+`SHA256SUMS`, unpacks it under `<DSH_HOME>/plugins-data/dsh-safe-anything/bin/<version>/`, and
+probes `--version`. The MCP row restarts onto the new binary by itself (its launcher watches
+`<root>/mcp.restart`), so the `mcp__safe-anything__*` tools start working without a Harness restart.
+
+The model can also call the `safe_install` tool, but that path first asks the host user for a
+**one-shot approval** naming the release and target directory; if there is no approval channel (or
+the user denies/cancels) the tool downloads nothing. The panel button is the direct user action, so
+it needs no prompt.
 
 ## Tools
 
@@ -116,7 +124,7 @@ restarts onto the new binary by itself (its launcher watches `<root>/mcp.restart
 | `mcp__safe-anything__scan` | Scan a folder or file. Parameters: `path`, `offline`, `severity` (`low`/`medium`/`high`/`critical`), `include_tests`. Returns JSON findings with rule, severity, CWE, OWASP category, line, snippet, fix and learn-more link. |
 | `mcp__safe-anything__list_rules` | Every rule the scanner checks, with severity/CWE/OWASP. |
 | `safe_status` | Binary path/version/source, MCP tool state, host tool state, data directory, hints. `checkLatest: true` asks GitHub for the newest upstream release. |
-| `safe_install` | Download/reinstall the scanner (`version`, `force`). |
+| `safe_install` | Download/reinstall the scanner (`version`, `force`). **Model-initiated installs first request a one-shot host approval and fail closed without one.** |
 | `safe_cli` | Run the scanner with any CLI flags (`--json`, `--sarif`, `--sarif-file`, `--offline`, `--severity`, `--fail-on`, `--baseline`, `--write-baseline`, `--list-rules`...). |
 | `safe_tools` | Read or switch the two tool groups (`mcp: true/false`, `host: true/false`). |
 
@@ -160,6 +168,7 @@ Environment: `DSH_SAFE_ROOT`, `DSH_SAFE_BINARY`, `DSH_SAFE_PROXY`, `DSH_SAFE_HTT
   mcp-launcher.cjs   copied from the package on every load
   mcp-launcher.log   launcher child pid/exit log (rotated at 64 KiB)
   mcp.restart        touched after a scanner install; the launcher restarts the child
+  consent.log        JSONL audit of model-initiated install approvals (ask + outcome, 0600)
   restart-dsh.mjs    detached Harness restarter
   restart.log        restart log
   bin/<version>/safe-anything(.exe)
@@ -173,6 +182,14 @@ Environment: `DSH_SAFE_ROOT`, `DSH_SAFE_BINARY`, `DSH_SAFE_PROXY`, `DSH_SAFE_HTT
   Unauthenticated loopback requests answer `401`; a forged `Host` answers `403`.
 - The scanner only reads the path you ask it to scan; upstream masks recognised secrets in its
   output. It does not execute scanned code. Its only network call is the OSV.dev dependency check.
+- **Model-initiated downloads/installs require a one-shot host approval.** The `safe_install` tool
+  calls the Harness approval seam (`ctx.approval.request`) with a reason naming the release and the
+  target directory; only the `allowed-once` outcome proceeds. A missing approval service, an
+  agent-less call, a rejection, a cancellation, an aborted tool call, a throwing answerer, or an
+  unknown outcome all fail closed **before any network or filesystem work**. Every ask/outcome pair
+  is appended to `<root>/consent.log` (JSONL, 0600). Sessions whose approval policy is `never`
+  therefore reject model installs by design — use the panel's **Install** button, which is a direct
+  user action and does not prompt.
 - Tool switches are preferences, not a security boundary: whoever can use the Harness tools can
   turn them back on.
 
@@ -211,17 +228,20 @@ an index would skip.
 
 ## Verified in this release
 
-- `node tests/run.mjs`: **19/19** (versions, release asset naming, settings precedence, `ui.json`
+- `node tests/run.mjs`: **20/20** (versions, release asset naming, settings precedence, `ui.json`
   round-trip, mirror ordering, SHA256, Host/Origin/Bearer fence, token route, marketplace metadata
-  contract).
+  contract, and the one-shot approval gate on `safe_install`).
+- `node tests/approval.mjs`: **5/5** — `allowed-once` is the only outcome that downloads; rejection,
+  cancellation, a missing approval service, an agent-less call, a throwing answerer and a rogue
+  outcome all fail closed with zero install calls, and `consent.log` records each outcome.
 - `node tests/client-registration.mjs`: sidebar entry, page, Settings section and composer chip all
   register, with the module id equal to the package name.
 - `node tests/marketplace.mjs`: manifest/metadata contract plus the public GitHub topics, description
   and license (network).
 - **Install transports**: both the published tag and the `main` branch are exercised — `dsh plugin
-  add github:Fanqi89/dsh-safe-anything[#v0.1.2]` and installing the extracted folder from the
-  GitHub ZIP archive (`dsh-safe-anything-0.1.2.zip` / `dsh-safe-anything-main.zip`, no `.git`, no
-  build step) via `tests/install-transports.ps1`; both end at version 0.1.2 with no `node_modules`.
+  add github:Fanqi89/dsh-safe-anything[#v0.1.3]` and installing the extracted folder from the
+  GitHub ZIP archive (`dsh-safe-anything-0.1.3.zip` / `dsh-safe-anything-main.zip`, no `.git`, no
+  build step) via `tests/install-transports.ps1`; both end at version 0.1.3 with no `node_modules`.
 - `node tests/install-e2e.mjs`: real download of `safe-anything-v1.2.1-x86_64-pc-windows-msvc.zip`
   (SHA256 `1c3b70f17e58f3a0…` matching the release `SHA256SUMS`), unpack, `--version` probe = 1.2.1.
 - `node tests/mcp-e2e.mjs <DSH_HOME>`: the exact inline launcher from `cordis.patch.yml` →
@@ -244,17 +264,22 @@ an index would skip.
 - The scanner's findings come from its own rules: a clean scan means none of those problems were
   found, not that the code is safe. Upstream reports ~2–4 false positives on its own benchmark of
   intentionally vulnerable apps.
+- The approval prompt/UI is rendered by DSH (`@deepseek-ai/dsh-user-approval` plus its answerer); this
+  plugin only calls the seam and maps the outcome. The unit tests cover every outcome with a fake
+  seam; live interactive approval needs a session whose approval policy is `ask` with an answerer.
+  Sessions with `never` (or no answerer) fail closed and must use the panel button.
 - `safe-anything` is a third-party project; this repository is an unofficial integration.
 
 ## Development
 
 ```bash
 node tests/run.mjs
+node tests/approval.mjs               # one-shot approval gate: allowed-once vs fail-closed
 node tests/client-registration.mjs
 node tests/marketplace.mjs            # network: public repo topics/description + release
 node tests/install-e2e.mjs            # needs GitHub access
 node tests/mcp-e2e.mjs <DSH_HOME>     # after install-e2e
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/install-transports.ps1 -Tag v0.1.2
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/install-transports.ps1 -Tag v0.1.3
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/probe-load.ps1   # isolated DSH profile
 ```
 

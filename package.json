@@ -1,6 +1,6 @@
 {
   "name": "dsh-safe-anything",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "safe-anything for DeepSeek Harness: bridges the local safe-anything security scanner into DSH as mcp__safe-anything__* tools (scan a folder for code vulnerabilities, leaked secrets, risky mobile/cloud config, vulnerable dependencies and unsafe AI agent setups), with a status panel, verified one-click install, tool on/off switches, a Chinese/English panel and plugin self-update.",
@@ -36,6 +36,7 @@
   },
   "files": [
     "host/index.js",
+    "host/approval.mjs",
     "host/config.mjs",
     "host/http-auth.mjs",
     "host/install.mjs",

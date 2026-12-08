@@ -28,6 +28,7 @@ import {
   resolveSettings,
 } from './config.mjs'
 import { installBinary, installState, latestUpstreamVersion } from './install.mjs'
+import { approvalDeniedOutput, requestInstallApproval } from './approval.mjs'
 import { createHttpAuth, guarded, sendJson, safeRouteAuth, TOKEN_ROUTE_AUTH, tokenRouteHandler } from './http-auth.mjs'
 import { readUi, uiRouteHandler, UI_DEFAULTS, updateUi } from './ui-prefs.mjs'
 import {
@@ -246,6 +247,22 @@ async function buildStatus(ctx, settings, options = {}) {
     restart: { log: restartLogFile(settings.root), helper: path.join(settings.root, 'restart-dsh.mjs') },
     hints: [],
   }
+  // Model-triggered installs go through the host approval seam (one-shot, fail-closed). The panel's
+  // Install button is a direct user action and does not need this gate.
+  let approvalService
+  try {
+    approvalService = ctx && typeof ctx.get === 'function' ? ctx.get('approval') : undefined
+  } catch {
+    approvalService = undefined
+  }
+  report.approval = {
+    available: Boolean(approvalService && typeof approvalService.request === 'function'),
+    mode: 'one-shot',
+    consentLog: path.join(settings.root, 'consent.log'),
+  }
+  if (!report.approval.available) {
+    report.hints.push('Model-initiated installs are blocked: no host approval channel is available. Use the panel Install button (a direct user action) instead.')
+  }
   if (!report.binary.installed) {
     report.hints.push('safe-anything is not installed yet: run safe_install (or the panel install button) to download the verified official release.')
   }
@@ -285,6 +302,8 @@ function renderStatus(value) {
   if (value.binary.managedVersions && value.binary.managedVersions.length > 0) lines.push(`managed versions: ${value.binary.managedVersions.join(', ')}`)
   lines.push(`MCP tools: ${value.mcp.enabled === false ? 'OFF' : 'on'} (${value.mcp.tools.join(', ')})`)
   lines.push(`host tools: ${value.tools.host.enabled ? 'on' : 'OFF'} (${value.tools.host.names.join(', ')})`)
+  const approval = value.approval || {}
+  lines.push(`install approval: ${approval.available ? 'one-shot host approval available' : 'UNAVAILABLE (model installs fail closed; use the panel Install button)'}`)
   if (value.latest && value.latest.version) lines.push(`latest upstream: ${value.latest.version}${value.latest.hasUpdate ? ' (update available)' : ''}`)
   if (value.latest && value.latest.error) lines.push(`latest upstream: check failed (${value.latest.error})`)
   if (value.hints.length > 0) {
@@ -317,11 +336,12 @@ function statusTool(getContext) {
   }
 }
 
-function installTool(getContext) {
+export function installTool(getContext, deps = {}) {
+  const install = typeof deps.installBinary === 'function' ? deps.installBinary : installBinary
   return {
     name: 'safe_install',
     description:
-      'Download or update the official safe-anything scanner for this machine from github.com/erkamyaman/safe-anything releases into the plugin data directory, verifying the release SHA256SUMS entry before unpacking. Versioned installs (<root>/bin/<version>) mean a running MCP server is never blocked; the launcher restarts onto the new binary so mcp__safe-anything__* keeps working without a Harness restart. Uses the system proxy and GitHub mirrors when direct access fails.',
+      'Download or update the official safe-anything scanner for this machine from github.com/erkamyaman/safe-anything releases into the plugin data directory, verifying the release SHA256SUMS entry before unpacking. A model-initiated install FIRST asks the host user for a one-shot approval through the Harness approval seam; without an available approval channel it fails closed and downloads nothing. (The panel Install button is a direct user action and needs no prompt.) Versioned installs (<root>/bin/<version>) mean a running MCP server is never blocked; the launcher restarts onto the new binary so mcp__safe-anything__* keeps working without a Harness restart. Uses the system proxy and GitHub mirrors when direct access fails.',
     parameters: {
       type: 'object',
       properties: {
@@ -334,11 +354,21 @@ function installTool(getContext) {
       render: (_args, value) => [{ type: 'text', text: value.output || (value.ok ? 'installed' : 'install failed') }],
     },
     async execute(args, exec) {
-      const { settings } = getContext()
+      const { ctx, settings } = getContext()
       const version = typeof args?.version === 'string' && args.version.trim() ? args.version.trim() : 'latest'
+
+      // Consent gate: the model does not get to download and install a binary on its own. Every
+      // call asks once; only `allowed-once` proceeds, everything else fails closed before any
+      // network or filesystem work. The outcome is written to <root>/consent.log.
+      const approval = await requestInstallApproval(ctx, exec, { version, root: settings.root })
+      if (approval.outcome !== 'allowed-once') {
+        const output = approvalDeniedOutput(approval.outcome)
+        return { ok: false, denied: true, approval: approval.outcome, output, error: output }
+      }
+
       const lines = []
       try {
-        const result = await installBinary(settings, {
+        const result = await install(settings, {
           version,
           force: Boolean(args?.force),
           signal: exec?.signal,
@@ -346,10 +376,10 @@ function installTool(getContext) {
         })
         statusCache.at = 0
         const output = lines.length > 0 ? `${lines.join('\n')}\n\n${result.output}` : result.output
-        return { ...result, output: trimText(output, 8000) }
+        return { ...result, approval: 'allowed-once', output: trimText(output, 8000) }
       } catch (error) {
         lines.push(String((error && error.message) || error))
-        return { ok: false, output: trimText(lines.join('\n'), 8000), error: String((error && error.message) || error) }
+        return { ok: false, approval: 'allowed-once', output: trimText(lines.join('\n'), 8000), error: String((error && error.message) || error) }
       }
     },
   }
@@ -384,7 +414,7 @@ function cliTool(getContext) {
       const { settings } = getContext()
       const binary = resolveBinary(settings)
       if (!binary.path) {
-        throw new Error('safe-anything is not installed. Run safe_install first (it downloads the official release and verifies its SHA256), then retry.')
+        throw new Error('safe-anything is not installed. Run safe_install (it asks the host user once before downloading and verifies the release SHA256), then retry.')
       }
       const argv = Array.isArray(args?.args) ? args.args.map(String) : []
       if (argv.length === 0) throw new Error('args must contain at least one CLI argument, e.g. ["--version"] or ["<folder>","--json"].')

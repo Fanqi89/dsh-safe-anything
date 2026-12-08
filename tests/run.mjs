@@ -19,6 +19,7 @@ const { compareVersions, releaseAsset, normalizeRowConfig, resolveSettings, root
 const { readUi, updateUi, UI_DEFAULTS } = await load('host/ui-prefs.mjs')
 const { urlCandidates, sha256File } = await load('host/install.mjs')
 const { hostAllowed, originAllowed, bearerOf, guarded, tokenRouteHandler, sendJson, TOKEN_ROUTE_AUTH, safeRouteAuth } = await load('host/http-auth.mjs')
+const { installTool } = await load('host/index.js')
 
 let passed = 0
 const failures = []
@@ -304,6 +305,27 @@ test('marketplace metadata contract', () => {
   for (const file of ['README.md', 'CHANGELOG.md', 'NOTICE.md', 'RELEASING.md', 'cordis.patch.yml', 'client.js', 'host/index.js', 'scripts/mcp-launcher.cjs']) {
     assert.ok(fs.existsSync(path.join(root, file)), `${file} is shipped`)
   }
+})
+
+// --- model-initiated installs need a one-shot host approval -----------------------------------
+testAsync('safe_install cannot download without a one-shot host approval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-safe-anything-approval-'))
+  let installs = 0
+  const make = (approval) => installTool(
+    () => ({ ctx: { get: (name) => (name === 'approval' ? approval : undefined) }, settings: { root: dir }, toggleHostTools: () => {} }),
+    { installBinary: async () => { installs += 1; return { ok: true, output: 'fake install' } } },
+  )
+  const exec = { agent: {}, callId: 'call-1' }
+  let result = await make({ request: async () => 'rejected' }).execute({}, exec)
+  assert.equal(result.ok, false)
+  assert.equal(result.approval, 'rejected')
+  assert.equal(installs, 0, 'rejected approval must not download')
+  result = await make({ request: async () => 'allowed-once' }).execute({}, exec)
+  assert.equal(result.ok, true)
+  assert.equal(result.approval, 'allowed-once')
+  assert.equal(installs, 1)
+  const outcomes = fs.readFileSync(path.join(dir, 'consent.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line).outcome)
+  assert.deepEqual(outcomes, ['rejected', 'allowed-once'])
 })
 
 await Promise.all(asyncChecks)
