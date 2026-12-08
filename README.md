@@ -216,7 +216,7 @@ Where it is discoverable, and how each index finds it:
 
 | Index / marketplace | How plugins get in | Status |
 | --- | --- | --- |
-| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted — [issue #1001](https://github.com/polang233/dsh-plugin-index/issues/1001) (manual review; the badge reads 未收录 until then) |
+| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted — [issue #1001](https://github.com/polang233/dsh-plugin-index/issues/1001) (manual review; **v0.1.3 adds the requested one-shot model-install approval**; the badge reads 未收录 until review) |
 | [dsh.so](https://www.dsh.so/) | GitHub topic `dsh-plugin` / `dsh-pack` (automatic discovery), plus its submit page | topics set; automatic crawl (its FAQ: add the topic and dsh.so discovers the repo) |
 | [dshmarketplace.dev](https://dshmarketplace.dev/) | GitHub topic `dsh-plugin` (mostly automatic) + manual submit form | topic set; automatic |
 | [dpharness.com](https://dpharness.com/) | crawls GitHub public repositories; `unverified` until it runs an install check | submitted through its submit API and accepted (`user-submission-pending-review`, hidden until reviewed); public repo, badge starts at `unverified` |
