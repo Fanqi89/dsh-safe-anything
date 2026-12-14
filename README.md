@@ -60,7 +60,7 @@ verified) on first run. Pick whichever transport you already use.
 ```bash
 dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything
 # pin a version instead of tracking main:
-dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything#v0.1.3
+dsh plugin --profile desktop add github:Fanqi89/dsh-safe-anything#v0.1.4
 ```
 
 ### Method B — download the ZIP and install from the extracted folder
@@ -70,16 +70,16 @@ mirror.
 
 1. Download the archive from
    [Releases](https://github.com/Fanqi89/dsh-safe-anything/releases) (Assets → Source code zip) or
-   from **Code → Download ZIP** on the repository page. The tag archive for `v0.1.3` is
-   `dsh-safe-anything-0.1.3.zip`.
-2. Extract it. You get a folder such as `dsh-safe-anything-0.1.3` (or `dsh-safe-anything-main`)
+   from **Code → Download ZIP** on the repository page. The tag archive for `v0.1.4` is
+   `dsh-safe-anything-0.1.4.zip`.
+2. Extract it. You get a folder such as `dsh-safe-anything-0.1.4` (or `dsh-safe-anything-main`)
    containing `package.json`, `cordis.patch.yml`, `host/`, `client.js`, `scripts/`, `icon.svg`.
 3. Install that extracted folder by its absolute path:
 
 ```powershell
-dsh plugin --profile desktop add "C:\Users\<you>\Downloads\dsh-safe-anything-0.1.3"
+dsh plugin --profile desktop add "C:\Users\<you>\Downloads\dsh-safe-anything-0.1.4"
 # equivalent explicit-link form:
-# dsh plugin --profile desktop add "link:C:/Users/<you>/Downloads/dsh-safe-anything-0.1.3"
+# dsh plugin --profile desktop add "link:C:/Users/<you>/Downloads/dsh-safe-anything-0.1.4"
 ```
 
 The folder only needs the files from the archive — no `.git`, no `node_modules`, no build output.
@@ -87,7 +87,7 @@ The panel's **Install** button, or the model-facing `safe_install` tool (which f
 user once), downloads the scanner later.
 
 **中文**：没有 git 也能装。到 Releases 或仓库页 **Code → Download ZIP** 下载压缩包，解压出
-`dsh-safe-anything-0.1.3` 这类文件夹，然后 `dsh plugin --profile desktop add "解压后的绝对路径"`
+`dsh-safe-anything-0.1.4` 这类文件夹，然后 `dsh plugin --profile desktop add "解压后的绝对路径"`
 （或 `link:` 形式）。不需要构建、不需要 `npm install`；扫描器稍后在面板/`safe_install` 里下载。
 
 ### Method C — clone the repository
@@ -190,6 +190,13 @@ Environment: `DSH_SAFE_ROOT`, `DSH_SAFE_BINARY`, `DSH_SAFE_PROXY`, `DSH_SAFE_HTT
   is appended to `<root>/consent.log` (JSONL, 0600). Sessions whose approval policy is `never`
   therefore reject model installs by design — use the panel's **Install** button, which is a direct
   user action and does not prompt.
+- `GET /dsh-safe-anything/api/token` only answers a caller whose DSH session it can confirm: the
+  handler asks the running DSH for a live Peer (`connection.admit()`, then
+  `connection.authentication.authenticate()`, then the older `connection.requestRejection()`). A
+  missing hook, a thrown verifier, a rejected or aborted credential, or an unrecognized answer all
+  reply `401` and mint nothing — a bearer token is never handed to a request whose session could not
+  be established. Local CLI scripts do not use the route: they read `http.token` (0600) from the
+  plugin data directory.
 - Tool switches are preferences, not a security boundary: whoever can use the Harness tools can
   turn them back on.
 
@@ -216,7 +223,7 @@ Where it is discoverable, and how each index finds it:
 
 | Index / marketplace | How plugins get in | Status |
 | --- | --- | --- |
-| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted — [issue #1001](https://github.com/polang233/dsh-plugin-index/issues/1001) (manual review; **v0.1.3 adds the requested one-shot model-install approval**; the badge reads 未收录 until review) |
+| [dshopen.org](https://dshopen.org/zh/) (开放插件市场) | issue in `polang233/dsh-plugin-index`; a pinned Git commit is accepted when there is no npm release | submitted — [issue #1001](https://github.com/polang233/dsh-plugin-index/issues/1001) (manual review; **v0.1.3 added the requested one-shot model-install approval and v0.1.4 the session-confirmed token route**; the badge reads 未收录 until review) |
 | [dsh.so](https://www.dsh.so/) | GitHub topic `dsh-plugin` / `dsh-pack` (automatic discovery), plus its submit page | topics set; automatic crawl (its FAQ: add the topic and dsh.so discovers the repo) |
 | [dshmarketplace.dev](https://dshmarketplace.dev/) | GitHub topic `dsh-plugin` (mostly automatic) + manual submit form | topic set; automatic |
 | [dpharness.com](https://dpharness.com/) | crawls GitHub public repositories; `unverified` until it runs an install check | submitted through its submit API and accepted (`user-submission-pending-review`, hidden until reviewed); public repo, badge starts at `unverified` |
@@ -239,9 +246,9 @@ an index would skip.
 - `node tests/marketplace.mjs`: manifest/metadata contract plus the public GitHub topics, description
   and license (network).
 - **Install transports**: both the published tag and the `main` branch are exercised — `dsh plugin
-  add github:Fanqi89/dsh-safe-anything[#v0.1.3]` and installing the extracted folder from the
-  GitHub ZIP archive (`dsh-safe-anything-0.1.3.zip` / `dsh-safe-anything-main.zip`, no `.git`, no
-  build step) via `tests/install-transports.ps1`; both end at version 0.1.3 with no `node_modules`.
+  add github:Fanqi89/dsh-safe-anything[#v0.1.4]` and installing the extracted folder from the
+  GitHub ZIP archive (`dsh-safe-anything-0.1.4.zip` / `dsh-safe-anything-main.zip`, no `.git`, no
+  build step) via `tests/install-transports.ps1`; both end at version 0.1.4 with no `node_modules`.
 - `node tests/install-e2e.mjs`: real download of `safe-anything-v1.2.1-x86_64-pc-windows-msvc.zip`
   (SHA256 `1c3b70f17e58f3a0…` matching the release `SHA256SUMS`), unpack, `--version` probe = 1.2.1.
 - `node tests/mcp-e2e.mjs <DSH_HOME>`: the exact inline launcher from `cordis.patch.yml` →
@@ -279,7 +286,7 @@ node tests/client-registration.mjs
 node tests/marketplace.mjs            # network: public repo topics/description + release
 node tests/install-e2e.mjs            # needs GitHub access
 node tests/mcp-e2e.mjs <DSH_HOME>     # after install-e2e
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/install-transports.ps1 -Tag v0.1.3
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/install-transports.ps1 -Tag v0.1.4
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/probe-load.ps1   # isolated DSH profile
 ```
 

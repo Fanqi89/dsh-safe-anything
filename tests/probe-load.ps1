@@ -83,6 +83,85 @@ foreach ($route in @('/dsh-safe-anything/api/token', '/dsh-safe-anything/api/sta
   Write-Output ("{0,-38} loopback={1,-4} forgedHost={2}" -f $route, $loop, $forged)
 }
 
+# 3b. credential minting must be session-confirmed. Bootstrap the real browser session the way the
+#     page does (GET /?token=<launch token> -> 303 + signed session cookie) and prove: with that
+#     cookie -> 200 + token, without a session -> 401, forged cookie -> 401. (/connect mints an API
+#     operator instead of a browser session, so it is not the surface the panel uses.)
+Write-Output "=== token route session check ==="
+$launch = $null
+if (Test-Path $stdout) {
+  $m = [regex]::Match((Get-Content $stdout -Raw), 'dsh web:\s*http://[^/]+/\?token=([A-Za-z0-9._~-]+)')
+  if ($m.Success) { $launch = $m.Groups[1].Value }
+}
+Write-Output "launch token parsed: $([bool]$launch)"
+function Get-Cookie([string]$url, [string]$token) {
+  $jar = New-Object Net.CookieContainer
+  $connect = [Net.HttpWebRequest]::Create("http://127.0.0.1:$port/?token=$token")
+  $connect.CookieContainer = $jar
+  $connect.AllowAutoRedirect = $false
+  $connect.Timeout = 8000
+  try { $r = $connect.GetResponse(); $code = [int]$r.StatusCode; $r.Close() } catch [Net.WebException] {
+    if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } else { $code = -1 }
+  }
+  $cookie = $jar.GetCookies([Uri]"http://127.0.0.1:$port")
+  return @{ code = $code; jar = $jar; names = @($cookie | ForEach-Object { $_.Name }) }
+}
+function Probe-WithJar([string]$path, $jar) {
+  try {
+    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$port$path")
+    $req.CookieContainer = $jar
+    $req.Timeout = 8000
+    $req.AllowAutoRedirect = $false
+    $resp = $req.GetResponse()
+    $reader = New-Object IO.StreamReader($resp.GetResponseStream())
+    $body = $reader.ReadToEnd()
+    $code = [int]$resp.StatusCode
+    $resp.Close()
+    return @{ code = $code; body = $body }
+  } catch [Net.WebException] {
+    if ($_.Exception.Response) { return @{ code = [int]$_.Exception.Response.StatusCode; body = '' } }
+    return @{ code = -1; body = $_.Exception.Message }
+  }
+}
+if ($launch) {
+  $sess = Get-Cookie "http://127.0.0.1:$port/?token=$launch" $launch
+  Write-Output "browser session bootstrap: status=$($sess.code) cookies=$($sess.names -join ',')"
+  $withJar = Probe-WithJar '/dsh-safe-anything/api/token' $sess.jar
+  $minted = $withJar.body -match '"(token)":"([A-Za-z0-9._~+/=-]{16,})"'
+  Write-Output "token route WITH DSH session: status=$($withJar.code) mintedToken=$minted"
+  $anon = Probe-WithJar '/dsh-safe-anything/api/token' (New-Object Net.CookieContainer)
+  Write-Output "token route WITHOUT session : status=$($anon.code)"
+  $forged = New-Object Net.CookieContainer
+  $forged.Add([Uri]"http://127.0.0.1:$port", (New-Object Net.Cookie 'dsh-session', 'AAAA'))
+  $bad = Probe-WithJar '/dsh-safe-anything/api/token' $forged
+  Write-Output "token route FORGED cookie   : status=$($bad.code)"
+} else {
+  Write-Output 'no launch token in stdout; skipping the positive control'
+}
+
+# 3c. the Bearer path local CLI clients use: read <root>/http.token (0600) and call status with it.
+Write-Output "=== bearer status ==="
+$tokenFile = Join-Path $safeRoot 'http.token'
+if (Test-Path $tokenFile) {
+  $bearer = (Get-Content $tokenFile -Raw).Trim()
+  $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$port/dsh-safe-anything/api/status")
+  $req.Headers.Add('Authorization', "Bearer $bearer")
+  $req.Timeout = 8000
+  try {
+    $resp = $req.GetResponse()
+    $reader = New-Object IO.StreamReader($resp.GetResponseStream())
+    $body = $reader.ReadToEnd()
+    Write-Output "status with bearer: $([int]$resp.StatusCode)"
+    $resp.Close()
+    $m = [regex]::Match($body, '"tokenRoute":"([a-z-]+)"')
+    Write-Output "status.auth.tokenRoute=$($m.Groups[1].Value) sessionMechanisms=$([regex]::Match($body, '"mechanisms":\[([^\]]*)\]').Groups[1].Value)"
+  } catch [Net.WebException] {
+    Write-Output "status with bearer failed: $($_.Exception.Message)"
+  }
+} else {
+  Write-Output "missing $tokenFile"
+}
+
 # 4. stop only the probe Harness (the process owning the probe port), then any scanner child
 Write-Output "=== stopping probe ==="
 try {

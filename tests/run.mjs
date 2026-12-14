@@ -18,7 +18,7 @@ const load = (relative) => import(pathToFileURL(path.join(root, relative)).href)
 const { compareVersions, releaseAsset, normalizeRowConfig, resolveSettings, rootDir, dshHome, pinnedSafeVersion, BINARY_NAME } = await load('host/config.mjs')
 const { readUi, updateUi, UI_DEFAULTS } = await load('host/ui-prefs.mjs')
 const { urlCandidates, sha256File } = await load('host/install.mjs')
-const { hostAllowed, originAllowed, bearerOf, guarded, tokenRouteHandler, sendJson, TOKEN_ROUTE_AUTH, safeRouteAuth } = await load('host/http-auth.mjs')
+const { hostAllowed, originAllowed, bearerOf, guarded, tokenRouteHandler, sendJson, TOKEN_ROUTE_AUTH, safeRouteAuth, confirmDshSession, sessionProbe } = await load('host/http-auth.mjs')
 const { installTool } = await load('host/index.js')
 
 let passed = 0
@@ -245,8 +245,12 @@ testAsync('guarded() admits a loopback bearer request', async () => {
   assert.match(res.body, /"ok":true/)
 })
 
+// A live Peer: the only thing `confirmDshSession` accepts as proof of a DSH session.
+const peer = { signal: { aborted: false } }
+const sessionAuth = { ...auth, connection: () => ({ admit: () => ({ peer }) }) }
+
 testAsync('token route needs no bearer but is GET-only', async () => {
-  const handler = tokenRouteHandler(auth)
+  const handler = tokenRouteHandler(sessionAuth)
   const res = fakeRes()
   await handler(fakeReq({ host: '127.0.0.1:51404' }), res)
   assert.equal(res.statusCode, 200)
@@ -255,6 +259,60 @@ testAsync('token route needs no bearer but is GET-only', async () => {
   await handler(fakeReq({ host: '127.0.0.1:51404' }, 'POST'), post)
   assert.equal(post.statusCode, 405)
   assert.equal(TOKEN_ROUTE_AUTH, 'required')
+})
+
+// The maintainer's requirement: the credential-minting route must refuse when the DSH session
+// cannot be confirmed. A missing hook must read as "unconfirmed", never as "admitted".
+testAsync('token route refuses every unconfirmed session', async () => {
+  const cases = [
+    ['no connection service', () => undefined, 401],
+    ['no session hook at all', () => ({}), 401],
+    ['admit rejects 401', () => ({ admit: () => ({ rejection: 401 }) }), 401],
+    ['admit rejects 503', () => ({ admit: () => ({ rejection: 503 }) }), 401],
+    ['admit rejects 403 on source policy', () => ({ admit: () => ({ rejection: 403 }) }), 403],
+    ['admit throws', () => ({ admit: () => { throw new Error('boom') } }), 401],
+    ['admit returns no peer', () => ({ admit: () => ({}) }), 401],
+    ['peer already aborted', () => ({ admit: () => ({ peer: { signal: { aborted: true } } }) }), 401],
+    ['legacy hook rejects', () => ({ requestRejection: () => 401 }), 401],
+    ['legacy hook unknown answer', () => ({ requestRejection: () => 500 }), 401],
+    ['legacy hook throws', () => ({ requestRejection: () => { throw new Error('boom') } }), 401],
+  ]
+  for (const [label, connection, expected] of cases) {
+    const res = fakeRes()
+    await tokenRouteHandler({ ...auth, connection })(fakeReq({ host: '127.0.0.1:51404' }), res)
+    assert.equal(res.statusCode, expected, label)
+    assert.doesNotMatch(res.body, new RegExp(auth.token), `${label} must not leak the token`)
+  }
+})
+
+testAsync('token route accepts a confirmed session from each DSH line', async () => {
+  const lines = [
+    ['current admit()', { admit: () => ({ peer }) }],
+    ['credential registry', { authentication: { authenticate: () => ({ peer }) } }],
+    ['legacy requestRejection', { requestRejection: () => undefined }],
+    // source policy may reject first; a credential peer still confirms the session
+    ['admit rejects, credential peer', { admit: () => ({ rejection: 403 }), authentication: { authenticate: () => ({ peer }) } }],
+  ]
+  for (const [label, connection] of lines) {
+    const res = fakeRes()
+    await tokenRouteHandler({ ...auth, connection })(fakeReq({ host: '127.0.0.1:51404' }), res)
+    assert.equal(res.statusCode, 200, label)
+    assert.match(res.body, new RegExp(auth.token), label)
+  }
+})
+
+test('session confirmation reports which hooks the build offers', () => {
+  assert.deepEqual(sessionProbe(undefined), { available: false, mechanisms: [] })
+  assert.deepEqual(sessionProbe({}), { available: false, mechanisms: [] })
+  assert.deepEqual(sessionProbe({ admit() {} }), { available: true, mechanisms: ['connection.admit'] })
+  assert.deepEqual(
+    sessionProbe({ admit() {}, authentication: { authenticate() {} }, requestRejection() {} }),
+    { available: true, mechanisms: ['connection.admit', 'connection.authentication', 'connection.requestRejection'] },
+  )
+  // A throwing getter must not be treated as an available mechanism.
+  const hostile = { get admission() { throw new Error('no') } }
+  assert.equal(sessionProbe(hostile).available, false)
+  assert.equal(confirmDshSession(undefined, fakeReq({})).confirmed, false)
 })
 
 test('route auth marks browser requests required and CLI requests anonymous', () => {

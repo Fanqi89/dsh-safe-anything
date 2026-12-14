@@ -29,7 +29,7 @@ import {
 } from './config.mjs'
 import { installBinary, installState, latestUpstreamVersion } from './install.mjs'
 import { approvalDeniedOutput, requestInstallApproval } from './approval.mjs'
-import { createHttpAuth, guarded, sendJson, safeRouteAuth, TOKEN_ROUTE_AUTH, tokenRouteHandler } from './http-auth.mjs'
+import { createHttpAuth, guarded, sendJson, safeRouteAuth, sessionProbe, TOKEN_ROUTE_AUTH, tokenRouteHandler } from './http-auth.mjs'
 import { readUi, uiRouteHandler, UI_DEFAULTS, updateUi } from './ui-prefs.mjs'
 import {
   RESTART_ROUTE,
@@ -263,6 +263,23 @@ async function buildStatus(ctx, settings, options = {}) {
   if (!report.approval.available) {
     report.hints.push('Model-initiated installs are blocked: no host approval channel is available. Use the panel Install button (a direct user action) instead.')
   }
+  // The management-token route only answers a caller whose DSH session it could confirm. Report
+  // which hooks this build offers so a closed route is visible instead of looking like a bug.
+  let connection
+  try {
+    connection = ctx && typeof ctx.get === 'function' ? ctx.get('connection') : undefined
+  } catch {
+    connection = undefined
+  }
+  const session = sessionProbe(connection)
+  report.auth = {
+    tokenRoute: 'session-confirmed',
+    session,
+    tokenFile: path.join(settings.root, 'http.token'),
+  }
+  if (!session.available) {
+    report.hints.push('The management-token route is closed: this DSH build exposes no session-confirmation hook, so /api/token answers 401. Local scripts can read <root>/http.token (0600) instead.')
+  }
   if (!report.binary.installed) {
     report.hints.push('safe-anything is not installed yet: run safe_install (or the panel install button) to download the verified official release.')
   }
@@ -304,6 +321,8 @@ function renderStatus(value) {
   lines.push(`host tools: ${value.tools.host.enabled ? 'on' : 'OFF'} (${value.tools.host.names.join(', ')})`)
   const approval = value.approval || {}
   lines.push(`install approval: ${approval.available ? 'one-shot host approval available' : 'UNAVAILABLE (model installs fail closed; use the panel Install button)'}`)
+  const auth = value.auth || {}
+  lines.push(`management token: ${auth.tokenRoute === 'session-confirmed' ? `session-confirmed (${(auth.session && auth.session.mechanisms || []).join(' + ') || 'no session hook'})` : 'unknown'}`)
   if (value.latest && value.latest.version) lines.push(`latest upstream: ${value.latest.version}${value.latest.hasUpdate ? ' (update available)' : ''}`)
   if (value.latest && value.latest.error) lines.push(`latest upstream: check failed (${value.latest.error})`)
   if (value.hints.length > 0) {

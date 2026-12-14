@@ -4,6 +4,47 @@ All notable changes to this plugin. Releases are published from this file: `scri
 takes the `## [v<version>]` section as the GitHub release body, so write every entry in user-facing
 terms.
 
+## [v0.1.4] - 2026-12-14
+
+The management-token route now refuses any request whose DSH session it cannot confirm (second
+maintainer review request on the community index).
+
+### Security
+
+- `GET /dsh-safe-anything/api/token` mints a bearer token only after the running DSH confirms the
+  caller's session. The handler asks DSH for a live Peer through `connection.admit()`, falls back
+  to `connection.authentication.authenticate()`, and finally to the older
+  `connection.requestRejection()` line; **a missing hook, a thrown verifier, a rejected or
+  aborted credential, or an unrecognized answer all reply 401 and issue nothing**. Before this
+  release a build that silently ignored the route `auth` key *and* exposed no connection hook
+  answered the token route anonymously.
+- Session checks run through the root DSH context: reading the connection service from the plugin's
+  own context throws inject errors inside the admission chain, which previously would have made a
+  legitimate browser session look unconfirmed.
+- `DSH_SAFE_AUTH_DEBUG=1` logs one line per token-route decision (mechanism, status, whether a
+  cookie or Authorization header was present) for field diagnosis; it never logs credential values.
+
+### Added
+
+- `host/http-auth.mjs`: `confirmDshSession()`, `connectionOf()`, `privilegedContext()` and
+  `sessionProbe()`, plus the `requireSession` guard option used by the token route.
+- Status report gains `auth: { tokenRoute: "session-confirmed", session: { available, mechanisms },
+  tokenFile }`; `safe_status` renders the mechanism, and a closed route is reported as a hint
+  instead of looking like a bug.
+
+### Tests
+
+- `tests/run.mjs` **23/23** (was 20/20): new cases prove the token route refuses when no connection
+  service exists, when no hook exists at all, when `admit()` rejects 401/503/403 or throws, when it
+  returns no peer or an aborted peer, and when the legacy hook rejects, answers something unknown or
+  throws; and that it still mints for a confirmed Peer on each DSH line (including a source-policy
+  rejection followed by a credential Peer). Every refusal case also asserts the token does not appear
+  in the response body.
+- `tests/probe-load.ps1` adds a live positive control: it bootstraps the real browser session the
+  page uses (`GET /?token=...` → 303 + signed cookie), then proves session → **200 + token**, no
+  session → **401**, forged cookie → **401**, and reads `<root>/http.token` to prove the Bearer
+  status path still answers 200 with `auth.tokenRoute=session-confirmed`.
+
 ## [v0.1.3] - 2026-12-08
 
 One-shot host approval for model-initiated installs (maintainer review request on the community
